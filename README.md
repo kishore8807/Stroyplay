@@ -39,9 +39,9 @@ The production server runs at http://localhost:4000 and serves the built homepag
 
 | Script | Description |
 |---|---|
-| `npm run install:all` | Install root, server, and legacy client dependencies |
+| `npm run install:all` | Install server and client dependencies |
 | `npm run dev` | Start the API and Vite development server |
-| `npm run build` | Build the homepage into `dist/` |
+| `npm run build` | Build client/ into `dist/` |
 | `npm start` | Start the API and serve `dist/` |
 | `npm test` | Run the API tests |
 | `npm run lint` | Run oxlint |
@@ -63,7 +63,7 @@ To use live TMDB data, set either `TMDB_API_KEY` or `TMDB_READ_TOKEN` in `server
 ## Project Structure
 
 ```
-src/       React + Vite homepage
+client/    React + Vite web app (the live frontend; builds to dist/)
 server/    Express API, offline catalogue, TMDB provider, and API tests
-client/    Previous React client retained in the repository
+src/       Unfinished React 19 rewrite, currently unused (not built)
 ```
