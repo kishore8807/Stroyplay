@@ -88,3 +88,25 @@ test('TMDB provider: caching, auth header, error mapping', async () => {
   const broken = createTmdbProvider({ apiKey: 'k', fetchImpl: async () => { throw new Error('offline'); } });
   await assert.rejects(() => broken.home(), { status: 502 });
 });
+
+test('hardening: security headers, CORS allowlist, rate limiting', async () => {
+  const app = createApp(localProvider, { staticDir: '/nonexistent', corsOrigins: ['https://ok.example'], rateLimitMax: 3 });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const ok = await fetch(base + '/api/health', { headers: { Origin: 'https://ok.example' } });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.headers.get('access-control-allow-origin'), 'https://ok.example');
+    assert.ok(ok.headers.get('content-security-policy'));
+    assert.equal(ok.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(ok.headers.get('x-powered-by'), null);
+    const bad = await fetch(base + '/api/health', { headers: { Origin: 'https://evil.example' } });
+    assert.equal(bad.headers.get('access-control-allow-origin'), null);
+    await fetch(base + '/api/health');
+    const limited = await fetch(base + '/api/health');
+    assert.equal(limited.status, 429);
+    assert.equal((await limited.json()).error.code, 'RATE_LIMITED');
+  } finally {
+    server.close();
+  }
+});
