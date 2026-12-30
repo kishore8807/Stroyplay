@@ -7,13 +7,25 @@ const PROGRESS_EVERY_S = 5;
 const HIDE_CONTROLS_MS = 2600;
 const clamp = (n, lo, hi) => Math.min(Math.max(n, lo), hi);
 
-export default function VideoPlayer({ src, poster, title = 'StoryPlay preview', startAt = 0, onProgress, onEnded }) {
+export default function VideoPlayer({ src, sources, subtitles = [], poster, title = 'StoryPlay preview', startAt = 0, onProgress, onEnded, onError }) {
   const videoRef = useRef(null);
   const shellRef = useRef(null);
   const lastReport = useRef(0);
   const hideTimer = useRef(0);
   const onProgressRef = useRef(onProgress);
   const onEndedRef = useRef(onEnded);
+  const onErrorRef = useRef(onError);
+  const hlsRef = useRef(null);
+  const resumeRef = useRef(startAt);
+  // `sources` (from the playback API) wins; plain `src` keeps the demo preview working.
+  const list = sources?.length ? sources : [{ src, type: 'mp4', label: 'Original' }];
+  const [sourceIndex, setSourceIndex] = useState(0);
+  const current = list[Math.min(sourceIndex, list.length - 1)];
+  const [levels, setLevels] = useState([]);
+  const [level, setLevel] = useState(-1);
+  const [qualityOpen, setQualityOpen] = useState(false);
+  const [ccOpen, setCcOpen] = useState(false);
+  const [ccIndex, setCcIndex] = useState(-1);
 
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -30,7 +42,68 @@ export default function VideoPlayer({ src, poster, title = 'StoryPlay preview', 
   useEffect(() => {
     onProgressRef.current = onProgress;
     onEndedRef.current = onEnded;
-  }, [onProgress, onEnded]);
+    onErrorRef.current = onError;
+  }, [onProgress, onEnded, onError]);
+
+  // Attach the current source. HLS uses native playback where available (Safari/iOS), otherwise hls.js (loaded on demand).
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return undefined;
+    let cancelled = false;
+    setLevels([]);
+    setLevel(-1);
+    if (current.type !== 'hls') {
+      v.src = current.src;
+      return undefined;
+    }
+    if (v.canPlayType('application/vnd.apple.mpegurl')) {
+      v.src = current.src;
+      return undefined;
+    }
+    import('hls.js').then(({ default: Hls }) => {
+      if (cancelled) return;
+      if (!Hls.isSupported()) {
+        setError('This browser cannot play this stream.');
+        return;
+      }
+      const hls = new Hls({ enableWorker: true });
+      hlsRef.current = hls;
+      hls.on(Hls.Events.MANIFEST_PARSED, (_e, data) => setLevels(data.levels.map((l, i) => ({ i, label: l.height ? `${l.height}p` : `${Math.round(l.bitrate / 1000)}k` }))));
+      hls.on(Hls.Events.ERROR, (_e, data) => {
+        if (!data.fatal) return;
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad();
+        else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
+        else {
+          setError('This video could not be loaded. Check your connection and try again.');
+          onErrorRef.current?.(`hls fatal: ${data.details}`);
+        }
+      });
+      hls.loadSource(current.src);
+      hls.attachMedia(v);
+    });
+    return () => {
+      cancelled = true;
+      hlsRef.current?.destroy();
+      hlsRef.current = null;
+    };
+  }, [current.src, current.type]);
+
+  const pickLevel = (i) => {
+    if (hlsRef.current) hlsRef.current.currentLevel = i;
+    setLevel(i);
+    setQualityOpen(false);
+  };
+  const pickSource = (i) => {
+    resumeRef.current = videoRef.current?.currentTime || 0;
+    setSourceIndex(i);
+    setQualityOpen(false);
+  };
+  const pickCaption = (i) => {
+    const tracks = videoRef.current?.textTracks;
+    if (tracks) for (let n = 0; n < tracks.length; n += 1) tracks[n].mode = n === i ? 'showing' : 'disabled';
+    setCcIndex(i);
+    setCcOpen(false);
+  };
 
   const seek = useCallback((seconds) => {
     const v = videoRef.current;
@@ -96,10 +169,12 @@ export default function VideoPlayer({ src, poster, title = 'StoryPlay preview', 
       loadedmetadata: () => {
         setDuration(v.duration || 0);
         setLoading(false);
-        if (startAt > 0 && startAt < v.duration) {
-          v.currentTime = startAt;
-          setTime(startAt);
+        const at = resumeRef.current || startAt;
+        if (at > 0 && at < v.duration) {
+          v.currentTime = at;
+          setTime(at);
         }
+        resumeRef.current = 0;
       },
       timeupdate: () => {
         setTime(v.currentTime);
@@ -118,7 +193,10 @@ export default function VideoPlayer({ src, poster, title = 'StoryPlay preview', 
       },
       waiting: () => setLoading(true),
       playing: () => setLoading(false),
-      error: () => setError('This preview could not be loaded. Check your connection and try again.'),
+      error: () => {
+        setError('This video could not be loaded. Check your connection and try again.');
+        onErrorRef.current?.(`media error ${v.error?.code ?? ''}`);
+      },
       ended: () => {
         setPlaying(false);
         report(v.duration);
@@ -189,7 +267,8 @@ export default function VideoPlayer({ src, poster, title = 'StoryPlay preview', 
   const retry = () => {
     setError('');
     setLoading(true);
-    videoRef.current?.load();
+    if (hlsRef.current) hlsRef.current.startLoad();
+    else videoRef.current?.load();
   };
 
   return (
@@ -202,7 +281,11 @@ export default function VideoPlayer({ src, poster, title = 'StoryPlay preview', 
       role="group"
       aria-label={`Video player: ${title}`}
     >
-      <video ref={videoRef} className="player__video" src={src} poster={poster} preload="metadata" playsInline onClick={togglePlay} onDoubleClick={toggleFullscreen} />
+      <video ref={videoRef} className="player__video" poster={poster} preload="metadata" playsInline onClick={togglePlay} onDoubleClick={toggleFullscreen}>
+        {subtitles.map((t) => (
+          <track key={t.id ?? t.src} kind="subtitles" label={t.label} src={t.src} srcLang="en" />
+        ))}
+      </video>
       {!playing && !error && (
         <button className="player__bigplay" type="button" onClick={togglePlay} aria-label={`Play ${title}`}>
           <PlayIcon size={30} />
@@ -211,7 +294,7 @@ export default function VideoPlayer({ src, poster, title = 'StoryPlay preview', 
       {loading && !error && (
         <div className="player__spinner" role="status" aria-live="polite">
           <SpinnerIcon size={30} />
-          <span>Loading preview…</span>
+          <span>Loading…</span>
         </div>
       )}
       {error && (
@@ -238,6 +321,44 @@ export default function VideoPlayer({ src, poster, title = 'StoryPlay preview', 
             {formatDuration(time)} <span aria-hidden="true">/</span> {formatDuration(duration)}
           </span>
           <div className="player__spacer" />
+          {subtitles.length > 0 && (
+            <div className="player__speed">
+              <button className="player__btn player__btn--text" type="button" onClick={() => setCcOpen((o) => !o)} aria-expanded={ccOpen} aria-label="Subtitles">
+                CC
+              </button>
+              {ccOpen && (
+                <div className="player__speed-menu" role="menu">
+                  {[{ label: 'Off' }, ...subtitles].map((t, i) => (
+                    <button key={t.label + i} type="button" role="menuitemradio" aria-checked={ccIndex === i - 1} className={ccIndex === i - 1 ? 'is-active' : ''} onClick={() => pickCaption(i - 1)}>
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {(levels.length > 1 || list.length > 1) && (
+            <div className="player__speed">
+              <button className="player__btn player__btn--text" type="button" onClick={() => setQualityOpen((o) => !o)} aria-expanded={qualityOpen} aria-label="Video quality">
+                HD
+              </button>
+              {qualityOpen && (
+                <div className="player__speed-menu" role="menu">
+                  {levels.length > 1
+                    ? [{ i: -1, label: 'Auto' }, ...[...levels].reverse()].map((l) => (
+                        <button key={l.i} type="button" role="menuitemradio" aria-checked={level === l.i} className={level === l.i ? 'is-active' : ''} onClick={() => pickLevel(l.i)}>
+                          {l.label}
+                        </button>
+                      ))
+                    : list.map((o, i) => (
+                        <button key={o.src} type="button" role="menuitemradio" aria-checked={sourceIndex === i} className={sourceIndex === i ? 'is-active' : ''} onClick={() => pickSource(i)}>
+                          {o.label}
+                        </button>
+                      ))}
+                </div>
+              )}
+            </div>
+          )}
           <div className="player__speed">
             <button className="player__btn player__btn--text" type="button" onClick={() => setSpeedOpen((o) => !o)} aria-expanded={speedOpen} aria-label="Playback speed">
               {speed}×
