@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, NavLink, useLocation } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 import SearchBox from './SearchBox';
 import { BookmarkIcon, ChevronDownIcon, CloseIcon, FilmIcon, MenuIcon, PlayIcon, TvIcon, UserIcon } from './Icons';
 import { useWatchlist } from '../context/WatchlistContext';
@@ -12,6 +13,7 @@ export default function Navbar() {
   const [langOpen, setLangOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const { pathname } = useLocation();
+  const { user, isAdmin } = useAuth();
   const { count } = useWatchlist();
   const langRef = useRef(null);
   const profileRef = useRef(null);
@@ -116,10 +118,18 @@ export default function Navbar() {
                     SP
                   </span>
                   <span>
-                    <strong>Guest viewer</strong>
-                    <small>Local profile · no sign-in</small>
+                    <strong>{user ? user.displayName || user.email : 'Guest viewer'}</strong>
+                    <small>{user ? (isAdmin ? 'Administrator' : user.email) : 'Local profile · not signed in'}</small>
                   </span>
                 </div>
+                <Link to="/account" className="nav-menu__item" role="menuitem">
+                  <UserIcon size={16} /> {user ? 'My account' : 'Sign in / Register'}
+                </Link>
+                {isAdmin && (
+                  <Link to="/admin" className="nav-menu__item" role="menuitem">
+                    <FilmIcon size={16} /> Admin dashboard
+                  </Link>
+                )}
                 <Link to="/watchlist" className="nav-menu__item" role="menuitem">
                   <BookmarkIcon size={16} /> My Watchlist
                 </Link>

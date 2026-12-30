@@ -4,6 +4,7 @@ import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import ScrollToTop from './components/ScrollToTop';
 import Skeleton from './components/Skeleton';
+import { AuthProvider } from './context/AuthContext';
 import { ProgressProvider } from './context/ProgressContext';
 import { UiProvider } from './context/UiContext';
 import { WatchlistProvider } from './context/WatchlistContext';
@@ -16,11 +17,14 @@ const Watchlist = lazy(() => import('./pages/Watchlist'));
 const SearchResults = lazy(() => import('./pages/SearchResults'));
 const LanguagePage = lazy(() => import('./pages/LanguagePage'));
 const InfoPage = lazy(() => import('./pages/InfoPage'));
+const Account = lazy(() => import('./pages/Account'));
+const Admin = lazy(() => import('./pages/Admin'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 
 export default function App() {
   return (
     <BrowserRouter>
+      <AuthProvider>
       <WatchlistProvider>
         <ProgressProvider>
           <UiProvider>
@@ -42,6 +46,8 @@ export default function App() {
                   <Route path="/movies" element={<Catalog />} />
                   <Route path="/series" element={<Series />} />
                   <Route path="/watchlist" element={<Watchlist />} />
+                  <Route path="/account" element={<Account />} />
+                  <Route path="/admin" element={<Admin />} />
                   <Route path="/search" element={<SearchResults />} />
                   <Route path="/movie/:id" element={<MovieDetails />} />
                   <Route path="/language/:language" element={<LanguagePage />} />
@@ -56,6 +62,7 @@ export default function App() {
           </UiProvider>
         </ProgressProvider>
       </WatchlistProvider>
+      </AuthProvider>
     </BrowserRouter>
   );
 }

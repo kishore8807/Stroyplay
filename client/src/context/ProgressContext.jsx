@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { STORAGE_KEYS } from '../lib/constants';
 import { readJson, writeJson } from '../lib/storage';
+import { getServerHistory, saveServerProgress } from '../lib/api';
+import { useAuth } from './AuthContext';
 
 const ProgressContext = createContext(null);
 const FINISHED_RATIO = 0.92; // past this the title counts as watched and leaves "Continue Watching"
@@ -14,6 +16,30 @@ const without = (map, id) => {
 
 export function ProgressProvider({ children }) {
   const [progress, setProgress] = useState(load);
+  const { user } = useAuth();
+  const userId = user?.id;
+
+  // Signed in: pull the account's watch history; the most recent entry per title wins.
+  useEffect(() => {
+    if (!userId) return undefined;
+    let cancelled = false;
+    getServerHistory()
+      .then(({ continueWatching }) => {
+        if (cancelled) return;
+        setProgress((cur) => {
+          const next = { ...cur };
+          for (const i of continueWatching) {
+            const at = new Date(i.watchedAt).getTime();
+            if (!next[i.id] || next[i.id].updatedAt < at) next[i.id] = { seconds: i.position, duration: i.durationSeconds, updatedAt: at };
+          }
+          return next;
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
   useEffect(() => {
     writeJson(STORAGE_KEYS.progress, progress);
@@ -26,12 +52,13 @@ export function ProgressProvider({ children }) {
 
   const saveProgress = useCallback((id, seconds, duration) => {
     if (!duration || !Number.isFinite(seconds)) return;
+    if (userId) saveServerProgress(id, seconds, duration).catch(() => {});
     setProgress((cur) => {
       if (seconds / duration >= FINISHED_RATIO) return cur[id] ? without(cur, id) : cur;
       if (seconds < MIN_SECONDS) return cur;
       return { ...cur, [id]: { seconds, duration, updatedAt: Date.now() } };
     });
-  }, []);
+  }, [userId]);
 
   const getProgress = useCallback(
     (id) => {

@@ -23,7 +23,7 @@ const parseOrigins = (value = '') => value.split(',').map((o) => o.trim()).filte
 
 export function createApp(
   provider,
-  { staticDir = path.resolve(here, '../../dist'), corsOrigins = parseOrigins(process.env.CORS_ORIGINS), rateLimitMax = Number(process.env.RATE_LIMIT_MAX) || 300, db = null, jwtSecret = process.env.JWT_SECRET } = {},
+  { staticDir = path.resolve(here, '../../dist'), corsOrigins = parseOrigins(process.env.CORS_ORIGINS), rateLimitMax = Number(process.env.RATE_LIMIT_MAX) || 300, db = null, jwtSecret = process.env.JWT_SECRET, mediaOrigins = parseOrigins(process.env.CSP_MEDIA_ORIGINS) } = {},
 ) {
   const app = express();
   app.disable('x-powered-by');
@@ -36,8 +36,9 @@ export function createApp(
           styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
           fontSrc: ["'self'", 'https://fonts.gstatic.com'],
           imgSrc: ["'self'", 'data:', 'https://image.tmdb.org'],
-          mediaSrc: ["'self'", 'blob:'],
-          connectSrc: ["'self'"],
+          // CSP_MEDIA_ORIGINS: extra https origins (e.g. your licensed HLS CDN) the player may load video from.
+          mediaSrc: ["'self'", 'blob:', ...mediaOrigins],
+          connectSrc: ["'self'", ...mediaOrigins],
         },
       },
     }),
