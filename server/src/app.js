@@ -8,6 +8,12 @@ import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
 import { HttpError } from './lib/errors.js';
 import { parseCatalogQuery, parseSearchQuery } from './lib/params.js';
+import { createAuth } from './lib/auth.js';
+import { mediaDir } from './lib/storage.js';
+import { authRoutes } from './routes/auth.js';
+import { userRoutes } from './routes/user.js';
+import { adminRoutes } from './routes/admin.js';
+import { mediaRoutes } from './routes/media.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const wrap = (fn) => (req, res, next) => fn(req, res).then((data) => res.json(data)).catch(next);
@@ -17,7 +23,7 @@ const parseOrigins = (value = '') => value.split(',').map((o) => o.trim()).filte
 
 export function createApp(
   provider,
-  { staticDir = path.resolve(here, '../../dist'), corsOrigins = parseOrigins(process.env.CORS_ORIGINS), rateLimitMax = Number(process.env.RATE_LIMIT_MAX) || 300 } = {},
+  { staticDir = path.resolve(here, '../../dist'), corsOrigins = parseOrigins(process.env.CORS_ORIGINS), rateLimitMax = Number(process.env.RATE_LIMIT_MAX) || 300, db = null, jwtSecret = process.env.JWT_SECRET } = {},
 ) {
   const app = express();
   app.disable('x-powered-by');
@@ -49,7 +55,25 @@ export function createApp(
     }),
   );
 
-  app.get('/api/health', wrap(async () => ({ ok: true, provider: provider.name, uptime: Math.round(process.uptime()), time: new Date().toISOString() })));
+  app.get('/api/health', async (_req, res) => {
+    const body = { ok: true, provider: provider.name, uptime: Math.round(process.uptime()), time: new Date().toISOString() };
+    try {
+      await provider.ping?.();
+    } catch {
+      body.ok = false;
+      body.database = 'unreachable';
+    }
+    res.status(body.ok ? 200 : 503).json(body);
+  });
+
+  if (db) {
+    const auth = createAuth({ db, secret: jwtSecret });
+    app.use('/media/images', express.static(path.join(mediaDir(), 'images'), { maxAge: '7d', index: false, fallthrough: true }));
+    app.use('/api/auth', authRoutes({ db, auth }));
+    app.use('/api/me', userRoutes({ db, auth }));
+    app.use('/api/admin', express.json({ limit: '50kb' }), adminRoutes({ db, auth, providerCacheClear: () => provider.clearCache?.() }));
+    app.use('/api', mediaRoutes({ db, auth }));
+  }
   app.get('/api/home', wrap((req) => provider.home({ refresh: req.query.refresh === 'true' })));
   app.get('/api/movies', wrap((req) => provider.catalog({ ...parseCatalogQuery(req.query), type: 'movie' })));
   app.get('/api/series', wrap((req) => provider.catalog({ ...parseCatalogQuery(req.query), type: 'tv' })));
