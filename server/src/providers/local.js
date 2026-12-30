@@ -26,12 +26,13 @@ const castOf = (item) =>
 
 const overlap = (a, b) => a.genres.filter((g) => b.genres.includes(g)).length;
 
-function filterItems(items, { type = 'all', language = 'All', genre = 'All' }) {
+function filterItems(items, { type = 'all', language = 'All', genre = 'All', year = null }) {
   return items.filter(
     (item) =>
       (type === 'all' || (type === 'tv' ? item.type === 'series' : item.type === 'movie')) &&
       (language === 'All' || item.language === language) &&
-      (genre === 'All' || item.genres.includes(genre)),
+      (genre === 'All' || item.genres.includes(genre)) &&
+      (!year || item.year === year),
   );
 }
 
@@ -56,11 +57,11 @@ export const localProvider = {
     };
   },
 
-  async catalog({ type, language, genre, sort, page }) {
+  async catalog({ type, language, genre, sort, page, year }) {
     const kind = type === 'tv' || type === 'series' ? 'tv' : 'movie';
     const pool = filterItems(CATALOG, { type: kind, language });
     const availableGenres = GENRES.filter((g) => pool.some((i) => i.genres.includes(g)));
-    const sorted = filterItems(pool, { genre }).sort(SORTERS[sort] ?? SORTERS.featured);
+    const sorted = filterItems(pool, { genre, year }).sort(SORTERS[sort] ?? SORTERS.featured);
     const { items, totalResults, totalPages } = paginate(sorted, page);
     return { items: cards(items), totalResults, totalPages, availableGenres, fetchedAt: nowIso() };
   },
@@ -83,7 +84,7 @@ export const localProvider = {
     };
   },
 
-  async search({ q, type, language, genre }) {
+  async search({ q, type, language, genre, year, page = 1 }) {
     const needle = q.toLowerCase();
     const people = Object.entries(PEOPLE)
       .filter(([, name]) => name.toLowerCase().includes(needle))
@@ -95,7 +96,8 @@ export const localProvider = {
       const byPerson = item.castIds.some((id) => personIds.has(id));
       return type === 'person' ? byPerson : byTitle || byPerson;
     });
-    const items = filterItems(matches, { type: type === 'person' ? 'all' : type, language, genre }).sort(SORTERS.featured);
-    return { items: cards(items.slice(0, 40)), actors: people, totalResults: items.length, fetchedAt: nowIso() };
+    const items = filterItems(matches, { type: type === 'person' ? 'all' : type, language, genre, year }).sort(SORTERS.featured);
+    const paged = paginate(items, page);
+    return { items: cards(paged.items), actors: people, totalResults: paged.totalResults, totalPages: paged.totalPages, fetchedAt: nowIso() };
   },
 };

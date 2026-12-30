@@ -34,8 +34,8 @@ export const getCatalog = ({ type = 'movie', language = 'All', genre = 'All', so
 
 export const getTitle = (id, { signal } = {}) => request(`/api/title/${encodeURIComponent(id)}`, { signal });
 
-export const searchTitles = ({ q = '', type = 'all', language = 'All', genre = 'All', page = 1, signal } = {}) =>
-  request(`/api/search?${qs({ q, type, language, genre, page })}`, { signal });
+export const searchTitles = ({ q = '', type = 'all', language = 'All', genre = 'All', year = '', page = 1, signal } = {}) =>
+  request(`/api/search?${qs({ q, type, language, genre, year, page })}`, { signal });
 
 // Titles seen in any response, so the watchlist and quick-view can render without refetching.
 const seen = new Map();

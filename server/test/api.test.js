@@ -110,3 +110,17 @@ test('hardening: security headers, CORS allowlist, rate limiting', async () => {
     server.close();
   }
 });
+
+test('offline API: year filter and search pagination', async () => {
+  await withServer(localProvider, async (get) => {
+    const y = await get('/api/movies?year=2024');
+    assert.equal(y.status, 200);
+    assert.ok(y.body.items.length > 0 && y.body.items.every((i) => i.year === 2024));
+    const s = await get('/api/search?q=a&year=2023&page=1');
+    assert.ok(s.body.items.every((i) => i.year === 2023));
+    assert.equal(typeof s.body.totalPages, 'number');
+    const ids = (await get('/api/search?q=a')).body.items.map((i) => i.id);
+    assert.equal(new Set(ids).size, ids.length, 'no duplicate results');
+    assert.equal((await get('/api/movies?year=abc')).status, 200);
+  });
+});

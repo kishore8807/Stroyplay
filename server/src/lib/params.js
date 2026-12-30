@@ -15,6 +15,7 @@ export function parseCatalogQuery(query = {}) {
     language: pick(query.language, LANGUAGES, 'All'),
     genre: pick(query.genre, GENRES, 'All'),
     sort: pick(query.sort, SORTS, 'featured'),
+    year: Number.parseInt(query.year, 10) >= 1900 && Number.parseInt(query.year, 10) <= 2100 ? Number.parseInt(query.year, 10) : null,
     page,
   };
 }
